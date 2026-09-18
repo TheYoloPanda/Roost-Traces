@@ -129,14 +129,14 @@ configurations {
     runtimeClasspath.extendsFrom localRuntime
 }
 
-def createReAutomatedTracesDependency = "maven.modrinth:3BTcgJjC:${createreautomatedtraces_version}"
+def createReAutomatedTracesDependency = "maven.modrinth:create-reautomated-traces:${createreautomatedtraces_version}"
 
 dependencies {
     // Required runtime mods for the development client. mods.toml declares load
     // requirements; these Gradle entries are what actually put jars on the run classpath.
-    localRuntime "maven.modrinth:VpmCsizY:${iceandfire_version}"
-    localRuntime "maven.modrinth:3Acxy864:${uranus_version}"
-    localRuntime "maven.modrinth:XbiLGMMU:${jupiter_version}"
+    localRuntime "maven.modrinth:iceandfire-ce:${iceandfire_version}"
+    localRuntime "maven.modrinth:uranus:${uranus_version}"
+    localRuntime "maven.modrinth:jupiter:${jupiter_version}"
 
     localRuntime "maven.modrinth:create-reautomated:${createreautomated_version}"
     localRuntime createReAutomatedTracesDependency

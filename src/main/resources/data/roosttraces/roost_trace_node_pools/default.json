@@ -1,5 +1,5 @@
 {
-  "inherit_default": true,
+  "inherit_default": false,
   "default": [
     "#roosttraces:create_reautomated_nodes"
   ],

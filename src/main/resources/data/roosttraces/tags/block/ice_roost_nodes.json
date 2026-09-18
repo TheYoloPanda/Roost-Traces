@@ -1,4 +1,7 @@
 {
   "replace": false,
-  "values": []
+  "values": [
+    "createreautomated:iron_node",
+    "createreautomated:zinc_node"
+  ]
 }

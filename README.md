@@ -6,8 +6,8 @@ Roost Traces places one compatible Create ReAutomated node directly in each gene
 
 ## Requirements
 
-- Ice and Fire CE
-- Create ReAutomated
+- Ice and Fire CE 2.0-beta.17 or newer
+- Create ReAutomated 0.3.0 or newer
 - Create ReAutomated: Traces 0.3.x
 - Create 6 and its normal runtime dependencies
 
@@ -22,7 +22,42 @@ Roost Traces places one compatible Create ReAutomated node directly in each gene
 
 ## Node Pools
 
-Roost node choices are datapack-driven:
+Each roost type draws from its own pool. The shipped defaults are:
+
+| Roost | Nodes |
+|-------|-------|
+| Fire | `gold_node`, `copper_node` |
+| Ice | `iron_node`, `zinc_node` |
+| Lightning | `zinc_node`, `diamond_node` |
+
+Nether-only nodes (`ancient_debris_node`, `nether_gold_node`), deepslate variants, and
+`infinite_*` nodes are deliberately excluded.
+
+### Changing the pools
+
+The simplest customization point is the block tags:
+
+```text
+data/roosttraces/tags/block/fire_roost_nodes.json
+data/roosttraces/tags/block/ice_roost_nodes.json
+data/roosttraces/tags/block/lightning_roost_nodes.json
+```
+
+Use `"replace": false` to add nodes to a pool, or `"replace": true` to redefine it:
+
+```json
+{
+  "replace": true,
+  "values": ["createreautomated:diamond_node"]
+}
+```
+
+Avoid pointing a pool at `#createreautomated:ore_nodes/<material>_nodes`: those tags
+include the `infinite_*` nodes, which are an unlimited resource.
+
+### Pool files
+
+For full control, replace the pool file itself:
 
 ```text
 data/roosttraces/roost_trace_node_pools/default.json
@@ -33,24 +68,18 @@ Selectors may be direct block ids or block tags:
 ```json
 {
   "inherit_default": false,
-  "default": [],
+  "default": ["#roosttraces:create_reautomated_nodes"],
   "fire": ["createreautomated:gold_node"],
   "ice": ["createreautomated:diamond_node"],
-  "lightning": ["createreautomated:zinc_node"]
-}
-```
-
-Use tags for larger pools:
-
-```json
-{
-  "inherit_default": false,
-  "default": [],
-  "fire": ["#my_pack:roost/fire_nodes"],
-  "ice": ["#my_pack:roost/ice_nodes"],
   "lightning": ["#my_pack:roost/lightning_nodes"]
 }
 ```
+
+`default` is only the safety net: it is used when a roost type resolves to an empty pool
+(and `fallbackToDefaultPool` is on). Setting `"inherit_default": true` instead makes every
+type pool the *union* of `default` and its own list, which is why the shipped file keeps it
+`false`. The `nodes.inheritDefaultPool` config option can only turn inheritance off, never
+on, so it has no effect unless a pack opts back in.
 
 Choices are deterministic per roost seed. Multiple pool files are applied in deterministic resource-id order.
 

@@ -1,6 +1,10 @@
 {
   "replace": false,
   "values": [
-    "#createreautomated:ore_nodes"
+    "createreautomated:copper_node",
+    "createreautomated:zinc_node",
+    "createreautomated:iron_node",
+    "createreautomated:gold_node",
+    "createreautomated:diamond_node"
   ]
 }
