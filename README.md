@@ -16,8 +16,10 @@ Roost Traces places one compatible Create ReAutomated node directly in each gene
 - Hooks Ice and Fire CE surface dragon roost generation.
 - Places the node during worldgen when a safe roost-floor position is available.
 - Suppresses the generic Traces surface outcrop for the roost node.
-- Defers saved-data and Trace index writes to the server thread.
-- Retries recoverable placement/index failures with a bounded per-tick budget.
+- Saves worldgen results with the generated chunk and registers them with the Trace index on the
+  server thread when the chunk loads.
+- Retries recoverable placement/index failures with a bounded per-tick budget. Roosts in
+  unloaded chunks wait without using it.
 - Never force-loads chunks.
 
 ## Node Pools
@@ -32,6 +34,10 @@ Each roost type draws from its own pool. The shipped defaults are:
 
 Nether-only nodes (`ancient_debris_node`, `nether_gold_node`), deepslate variants, and
 `infinite_*` nodes are deliberately excluded.
+
+Pools only use blocks the Trace Finder can track: blocks in `#createreautomated:ore_nodes` that
+have a `trace_block_for_node` mapping from Create ReAutomated: Traces. Any other block is skipped
+with a warning in the log, unless `registerInTraceIndex` is off.
 
 ### Changing the pools
 
@@ -81,7 +87,9 @@ type pool the *union* of `default` and its own list, which is why the shipped fi
 `false`. The `nodes.inheritDefaultPool` config option can only turn inheritance off, never
 on, so it has no effect unless a pack opts back in.
 
-Choices are deterministic per roost seed. Multiple pool files are applied in deterministic resource-id order.
+Choices are deterministic per roost seed. The bundled `roosttraces:default` pool file is applied
+first. Other pool files are applied on top of it in resource-id order, and each one only replaces
+the keys it sets.
 
 ## Config
 

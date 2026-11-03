@@ -1,5 +1,6 @@
 package com.typ.roosttraces.placement;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -10,6 +11,7 @@ import com.typ.roosttraces.pool.RoostTraceNodePoolResolver;
 import com.typ.roosttraces.pool.TraceNodeChoice;
 import com.typ.roosttraces.roost.PendingRoost;
 import com.typ.roosttraces.roost.PlacedRoost;
+import com.typ.roosttraces.roost.RoostChunkAttachments;
 import com.typ.roosttraces.roost.RoostKeys;
 import com.typ.roosttraces.roost.RoostTraceSavedData;
 import com.typ.roosttraces.roost.RoostType;
@@ -23,6 +25,8 @@ import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.neoforged.neoforge.attachment.AttachmentType;
 
 public final class RoostTraceNodePlacer {
     private static final int PLACE_FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
@@ -42,18 +46,17 @@ public final class RoostTraceNodePlacer {
             return PlacementResult.UNKNOWN_ROOST_TYPE;
         }
 
-        ServerLevel level = world.getLevel();
         long seed = RoostKeys.placementSeed(pivot, chunkPos, type);
         List<TraceNodeChoice> pool = RoostTraceNodePoolResolver.resolve(type);
         if (pool.isEmpty()) {
-            queuePendingFallback(level, pivot, chunkPos, type, seed, PlacementResult.NO_NODE_POOL);
+            queuePendingFallback(world, pivot, chunkPos, type, seed, PlacementResult.NO_NODE_POOL);
             return PlacementResult.NO_NODE_POOL;
         }
 
         TraceNodeChoice choice = choose(pool, seed);
         Optional<RoostCandidate> candidate = RoostCandidateScanner.find(world, pivot);
         if (candidate.isEmpty()) {
-            queuePendingFallback(level, pivot, chunkPos, type, seed, PlacementResult.NO_CANDIDATE);
+            queuePendingFallback(world, pivot, chunkPos, type, seed, PlacementResult.NO_CANDIDATE);
             return PlacementResult.NO_CANDIDATE;
         }
 
@@ -61,11 +64,11 @@ public final class RoostTraceNodePlacer {
         TraceCompat.suppressGeneratedTrace(world, found.nodePos());
         Optional<NodePlacement> placement = placeNodeOnly(world, found.nodePos(), choice);
         if (placement.isEmpty()) {
-            queuePendingFallback(level, pivot, chunkPos, type, seed, PlacementResult.PLACEMENT_FAILED);
+            queuePendingFallback(world, pivot, chunkPos, type, seed, PlacementResult.PLACEMENT_FAILED);
             return PlacementResult.PLACEMENT_FAILED;
         }
 
-        String key = RoostKeys.key(level.dimension(), pivot);
+        String key = RoostKeys.key(world.getLevel().dimension(), pivot);
         PlacedRoost placed = new PlacedRoost(
                 key,
                 type,
@@ -73,7 +76,7 @@ public final class RoostTraceNodePlacer {
                 found.nodePos().asLong(),
                 found.nodePos().asLong(),
                 choice.nodeId());
-        level.getServer().execute(() -> recordOrQueuePlaced(level, placed));
+        appendToChunk(world, chunkPos, RoostChunkAttachments.WORLDGEN_PLACED.get(), placed);
 
         if (RoostTracesConfig.DEBUG.get()) {
             RoostTraces.LOGGER.info("Placed roost node-only trace for {} at {} during worldgen after {} candidate checks",
@@ -85,7 +88,7 @@ public final class RoostTraceNodePlacer {
     }
 
     private static void queuePendingFallback(
-            ServerLevel level,
+            WorldGenLevel world,
             BlockPos pivot,
             ChunkPos chunkPos,
             RoostType type,
@@ -93,20 +96,45 @@ public final class RoostTraceNodePlacer {
             PlacementResult reason) {
         if (!RoostTracesConfig.PLACE_AFTER_CHUNK_GENERATED.get()) return;
 
-        BlockPos savedPivot = pivot.immutable();
-        level.getServer().execute(() -> {
-            PendingRoost pending = pendingRoost(
-                    level,
-                    savedPivot,
-                    chunkPos,
-                    type,
-                    seed,
-                    level.getGameTime() + INITIAL_PLACEMENT_RETRY_DELAY_TICKS);
-            if (RoostTraceSavedData.get(level).addPending(pending) && RoostTracesConfig.DEBUG.get()) {
-                RoostTraces.LOGGER.warn("Queued roost trace placement retry for {} at {} after worldgen result {}",
-                        type.id(), savedPivot, reason);
+        PendingRoost pending = new PendingRoost(
+                RoostKeys.key(world.getLevel().dimension(), pivot),
+                type,
+                pivot.asLong(),
+                chunkPos.toLong(),
+                seed,
+                0,
+                0L);
+        appendToChunk(world, chunkPos, RoostChunkAttachments.WORLDGEN_PENDING.get(), pending);
+        if (RoostTracesConfig.DEBUG.get()) {
+            RoostTraces.LOGGER.warn("Queued roost trace placement retry for {} at {} after worldgen result {}",
+                    type.id(), pivot, reason);
+        }
+    }
+
+    private static <T> void appendToChunk(WorldGenLevel world, ChunkPos chunkPos, AttachmentType<List<T>> type, T value) {
+        ChunkAccess chunk = world.getChunk(chunkPos.x, chunkPos.z);
+        List<T> values = new ArrayList<>(chunk.getData(type));
+        values.add(value);
+        chunk.setData(type, List.copyOf(values));
+        // Outside worldgen (e.g. /place structure) the chunk is already loaded and fires no ChunkEvent.Load.
+        if (world instanceof ServerLevel level) {
+            recordWorldgenResults(level, chunk);
+        }
+    }
+
+    public static void recordWorldgenResults(ServerLevel level, ChunkAccess chunk) {
+        if (chunk.hasData(RoostChunkAttachments.WORLDGEN_PLACED.get())) {
+            for (PlacedRoost roost : chunk.removeData(RoostChunkAttachments.WORLDGEN_PLACED.get())) {
+                recordOrQueuePlaced(level, roost);
             }
-        });
+        }
+        if (chunk.hasData(RoostChunkAttachments.WORLDGEN_PENDING.get())) {
+            RoostTraceSavedData data = RoostTraceSavedData.get(level);
+            long nextAttempt = level.getGameTime() + INITIAL_PLACEMENT_RETRY_DELAY_TICKS;
+            for (PendingRoost roost : chunk.removeData(RoostChunkAttachments.WORLDGEN_PENDING.get())) {
+                data.addPending(roost.withNextAttempt(nextAttempt));
+            }
+        }
     }
 
     public static PlacementResult place(ServerLevel level, PendingRoost pending) {
@@ -184,23 +212,6 @@ public final class RoostTraceNodePlacer {
     private static TraceNodeChoice choose(List<TraceNodeChoice> pool, long seed) {
         int index = Math.floorMod(seed, pool.size());
         return pool.get(index);
-    }
-
-    private static PendingRoost pendingRoost(
-            ServerLevel level,
-            BlockPos pivot,
-            ChunkPos chunkPos,
-            RoostType type,
-            long seed,
-            long nextAttemptGameTime) {
-        return new PendingRoost(
-                RoostKeys.key(level.dimension(), pivot),
-                type,
-                pivot.asLong(),
-                chunkPos.toLong(),
-                seed,
-                0,
-                nextAttemptGameTime);
     }
 
     public static IndexResult retryIndexRegistration(ServerLevel level, UnindexedPlacedRoost roost) {

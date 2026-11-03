@@ -43,8 +43,17 @@ public class RoostTraceSavedData extends SavedData {
     }
 
     public void replacePending(PendingRoost roost) {
-        if (placed.containsKey(roost.key()) || indexPending.containsKey(roost.key())) return;
-        pending.put(roost.key(), roost);
+        replacePending(List.of(roost));
+    }
+
+    public void replacePending(Collection<PendingRoost> roosts) {
+        boolean changed = false;
+        for (PendingRoost roost : roosts) {
+            if (placed.containsKey(roost.key()) || indexPending.containsKey(roost.key())) continue;
+            pending.put(roost.key(), roost);
+            changed = true;
+        }
+        if (!changed) return;
         recomputeNextPendingRetryGameTime();
         setDirty();
     }
@@ -88,8 +97,17 @@ public class RoostTraceSavedData extends SavedData {
     }
 
     public void replaceIndexPending(UnindexedPlacedRoost roost) {
-        if (placed.containsKey(roost.key())) return;
-        indexPending.put(roost.key(), roost);
+        replaceIndexPending(List.of(roost));
+    }
+
+    public void replaceIndexPending(Collection<UnindexedPlacedRoost> roosts) {
+        boolean changed = false;
+        for (UnindexedPlacedRoost roost : roosts) {
+            if (placed.containsKey(roost.key())) continue;
+            indexPending.put(roost.key(), roost);
+            changed = true;
+        }
+        if (!changed) return;
         recomputeNextIndexRetryGameTime();
         setDirty();
     }

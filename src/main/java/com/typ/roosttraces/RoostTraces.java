@@ -3,6 +3,7 @@ package com.typ.roosttraces;
 import com.mojang.logging.LogUtils;
 import com.typ.roosttraces.placement.RoostTracePlacementScheduler;
 import com.typ.roosttraces.pool.RoostTraceNodePoolResolver;
+import com.typ.roosttraces.roost.RoostChunkAttachments;
 import org.slf4j.Logger;
 
 import net.neoforged.bus.api.IEventBus;
@@ -19,6 +20,7 @@ public class RoostTraces {
     public RoostTraces(IEventBus modEventBus, ModContainer modContainer) {
         modContainer.registerConfig(ModConfig.Type.COMMON, RoostTracesConfig.SPEC);
         modEventBus.addListener(RoostTracesConfig::onLoad);
+        RoostChunkAttachments.register(modEventBus);
 
         NeoForge.EVENT_BUS.addListener(RoostTraceNodePoolResolver::onAddReloadListener);
         NeoForge.EVENT_BUS.register(RoostTracePlacementScheduler.class);

@@ -1,6 +1,8 @@
 package com.typ.roosttraces.placement;
 
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 
 import com.typ.roosttraces.RoostTraces;
 import com.typ.roosttraces.RoostTracesConfig;
@@ -13,6 +15,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 public final class RoostTracePlacementScheduler {
@@ -20,6 +23,14 @@ public final class RoostTracePlacementScheduler {
     private static final int MAX_PLACEMENT_ATTEMPTS = 8;
 
     private RoostTracePlacementScheduler() {}
+
+    @SubscribeEvent
+    @SuppressWarnings("unused")
+    public static void onChunkLoad(ChunkEvent.Load event) {
+        if (event.getLevel() instanceof ServerLevel level) {
+            RoostTraceNodePlacer.recordWorldgenResults(level, event.getChunk());
+        }
+    }
 
     @SubscribeEvent
     @SuppressWarnings("unused")
@@ -49,13 +60,14 @@ public final class RoostTracePlacementScheduler {
         if (pending.isEmpty()) return remainingBudget;
 
         int remaining = remainingBudget;
+        List<UnindexedPlacedRoost> unloaded = new ArrayList<>();
         for (UnindexedPlacedRoost roost : pending) {
             if (remaining <= 0) break;
             if (roost.nextAttemptGameTime() > gameTime) continue;
             BlockPos nodePos = roost.node();
             if (!level.hasChunk(nodePos.getX() >> 4, nodePos.getZ() >> 4)) {
-                data.replaceIndexPending(roost.withNextAttempt(gameTime + RETRY_DELAY_TICKS));
-                remaining--;
+                // Waiting for an unloaded chunk costs no budget, so it cannot hold up loaded roosts.
+                unloaded.add(roost.withNextAttempt(gameTime + RETRY_DELAY_TICKS));
                 continue;
             }
 
@@ -81,6 +93,7 @@ public final class RoostTracePlacementScheduler {
                         roost.nodeId(), nodePos);
             }
         }
+        data.replaceIndexPending(unloaded);
         return remaining;
     }
 
@@ -89,13 +102,13 @@ public final class RoostTracePlacementScheduler {
         if (pending.isEmpty()) return remainingBudget;
 
         int remaining = remainingBudget;
+        List<PendingRoost> unloaded = new ArrayList<>();
         for (PendingRoost roost : pending) {
             if (remaining <= 0) break;
             if (roost.nextAttemptGameTime() > gameTime) continue;
             ChunkPos chunk = roost.chunkPos();
             if (!level.hasChunk(chunk.x, chunk.z)) {
-                data.replacePending(roost.withNextAttempt(gameTime + RETRY_DELAY_TICKS));
-                remaining--;
+                unloaded.add(roost.withNextAttempt(gameTime + RETRY_DELAY_TICKS));
                 continue;
             }
 
@@ -123,6 +136,7 @@ public final class RoostTracePlacementScheduler {
                         roost.type().id(), roost.pivot(), result);
             }
         }
+        data.replacePending(unloaded);
         return remaining;
     }
 

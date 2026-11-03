@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonElement;
@@ -31,6 +33,8 @@ import net.neoforged.neoforge.event.AddReloadListenerEvent;
 
 public final class RoostTraceNodePoolResolver {
     private static final Gson GSON = new Gson();
+    private static final ResourceLocation BUNDLED_POOL = ResourceLocation.fromNamespaceAndPath(RoostTraces.MODID, "default");
+    private static final Set<ResourceLocation> WARNED_UNTRACKABLE = ConcurrentHashMap.newKeySet();
     private static volatile NodeSelectorConfig config = NodeSelectorConfig.defaults();
 
     private RoostTraceNodePoolResolver() {}
@@ -42,7 +46,10 @@ public final class RoostTraceNodePoolResolver {
     static NodeSelectorConfig parseResourceConfig(Map<ResourceLocation, JsonElement> resources) {
         NodeSelectorConfig parsed = NodeSelectorConfig.defaults();
         List<Map.Entry<ResourceLocation, JsonElement>> sortedEntries = new ArrayList<>(resources.entrySet());
-        sortedEntries.sort(Comparator.comparing(entry -> entry.getKey().toString()));
+        // The bundled pool sets every key, so it goes first and pack files override it whatever their namespace.
+        sortedEntries.sort(Comparator
+                .comparing((Map.Entry<ResourceLocation, JsonElement> entry) -> !entry.getKey().equals(BUNDLED_POOL))
+                .thenComparing(entry -> entry.getKey().toString()));
 
         for (Map.Entry<ResourceLocation, JsonElement> entry : sortedEntries) {
             if (!entry.getValue().isJsonObject()) {
@@ -84,9 +91,20 @@ public final class RoostTraceNodePoolResolver {
                 BuiltInRegistries.BLOCK.getTag(tag).ifPresent(named ->
                         named.forEach(holder -> addHolder(holder, output)));
             } else {
-                parseDirectSelector(selector).ifPresent(choice -> output.put(choice.nodeId(), choice));
+                parseDirectSelector(selector)
+                        .filter(RoostTraceNodePoolResolver::isTrackable)
+                        .ifPresent(choice -> output.put(choice.nodeId(), choice));
             }
         }
+    }
+
+    private static boolean isTrackable(TraceNodeChoice choice) {
+        if (!RoostTracesConfig.REGISTER_IN_TRACE_INDEX.get() || TraceCompat.isTrackableNode(choice.nodeState())) return true;
+        if (WARNED_UNTRACKABLE.add(choice.nodeId())) {
+            RoostTraces.LOGGER.warn("Ignoring roost trace node {}: the Trace Finder only tracks blocks in #createreautomated:ore_nodes "
+                    + "with a trace_block_for_node mapping", choice.nodeId());
+        }
+        return false;
     }
 
     private static Optional<TraceNodeChoice> parseDirectSelector(String selector) {
@@ -168,7 +186,9 @@ public final class RoostTraceNodePoolResolver {
     private static void addHolder(Holder<Block> holder, Map<ResourceLocation, TraceNodeChoice> output) {
         Block block = holder.value();
         ResourceLocation id = BuiltInRegistries.BLOCK.getKey(block);
-        output.putIfAbsent(id, new TraceNodeChoice(id, block, TraceCompat.naturalNodeState(block)));
+        if (output.containsKey(id)) return;
+        TraceNodeChoice choice = new TraceNodeChoice(id, block, TraceCompat.naturalNodeState(block));
+        if (isTrackable(choice)) output.put(id, choice);
     }
 
     private static NodeSelectorConfig parse(JsonObject json, NodeSelectorConfig fallback) {
@@ -222,6 +242,7 @@ public final class RoostTraceNodePoolResolver {
                 @NotNull Map<ResourceLocation, JsonElement> resources,
                 @NotNull ResourceManager manager,
                 @NotNull ProfilerFiller profiler) {
+            WARNED_UNTRACKABLE.clear();
             if (resources.isEmpty()) {
                 config = NodeSelectorConfig.defaults();
                 return;

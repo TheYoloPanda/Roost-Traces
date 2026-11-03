@@ -39,6 +39,10 @@ public final class TraceCompat {
         }
     }
 
+    public static boolean isTrackableNode(BlockState nodeState) {
+        return TraceApi.isOreNode(nodeState) && TraceApi.traceBlockForNode(nodeState).isPresent();
+    }
+
     public static boolean isNodeAt(ServerLevel level, BlockPos nodePos, ResourceLocation nodeId) {
         return BuiltInRegistries.BLOCK.getKey(level.getBlockState(nodePos).getBlock()).equals(nodeId);
     }
